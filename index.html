@@ -444,6 +444,7 @@
         hourCycle: 'h23'
       }).formatToParts(new Date());
 
+
     function getValue(type) {
 
       const item =
@@ -455,6 +456,7 @@
         ? Number(item.value)
         : 0;
     }
+
 
     return {
       hour: getValue('hour'),
@@ -498,14 +500,6 @@
    * =========================================================
    * NORMALISASI URL
    * =========================================================
-   *
-   * Contoh:
-   *
-   * https://domain.com
-   * https://domain.com/
-   *
-   * akan dianggap URL yang sama.
-   * =========================================================
    */
 
   function normalizeUrl(url) {
@@ -531,25 +525,57 @@
 
   /*
    * =========================================================
-   * PILIH URL RANDOM
-   * =========================================================
-   *
-   * Setiap elemen/link mendapatkan random sendiri.
-   *
-   * Random hanya dilakukan sekali selama
-   * elemen tersebut masih berada di halaman.
+   * RANDOM INDEX
    * =========================================================
    */
 
-  function getRandomReplacementUrl() {
+  function getRandomIndex(max) {
 
-    const index =
-      Math.floor(
-        Math.random() *
-        REPLACEMENT_URLS.length
-      );
+    return Math.floor(
+      Math.random() * max
+    );
+  }
 
-    return REPLACEMENT_URLS[index];
+
+  /*
+   * =========================================================
+   * SHUFFLE ARRAY
+   * =========================================================
+   *
+   * Fisher-Yates shuffle.
+   *
+   * Digunakan supaya pembagian reff-1 dan reff-2
+   * tetap acak berdasarkan elemen/link.
+   * =========================================================
+   */
+
+  function shuffleArray(array) {
+
+    const result =
+      array.slice();
+
+    for (
+      let i = result.length - 1;
+      i > 0;
+      i--
+    ) {
+
+      const j =
+        Math.floor(
+          Math.random() * (i + 1)
+        );
+
+      const temp =
+        result[i];
+
+      result[i] =
+        result[j];
+
+      result[j] =
+        temp;
+    }
+
+    return result;
   }
 
 
@@ -566,15 +592,9 @@
     }
 
 
-    /*
-     * Ambil URL asli.
-     *
-     * Jika sebelumnya sudah pernah diganti,
-     * ambil dari data-original-href.
-     */
-
     const originalHref =
       getOriginalHref(link);
+
 
     if (!originalHref) {
       return;
@@ -600,28 +620,11 @@
 
 
     /*
-     * Berikan URL random masing-masing.
+     * Tandai sebagai scheduled link.
      *
-     * Tidak akan diacak ulang setiap detik.
-     */
-
-    if (
-      !link.hasAttribute(
-        'data-random-replacement'
-      )
-    ) {
-
-      link.setAttribute(
-        'data-random-replacement',
-        getRandomReplacementUrl()
-      );
-
-    }
-
-
-    /*
-     * Tandai sebagai link
-     * yang mengikuti jadwal.
+     * URL random belum diberikan di sini.
+     * Pembagiannya dilakukan setelah
+     * seluruh target berhasil ditemukan.
      */
 
     link.setAttribute(
@@ -633,10 +636,231 @@
 
   /*
    * =========================================================
+   * BAGIKAN URL REPLACEMENT
+   * =========================================================
+   *
+   * TUJUAN:
+   *
+   * - setiap link mendapatkan replacement sendiri
+   *
+   * - distribusi elemen diacak
+   *
+   * - kalau ada >= 2 link:
+   *   reff-1 WAJIB ADA
+   *   reff-2 WAJIB ADA
+   *
+   * - assignment disimpan dan tidak berubah
+   *   setiap 1 detik
+   * =========================================================
+   */
+
+  function assignReplacementUrls() {
+
+    const allLinks =
+      Array.from(
+        document.querySelectorAll(
+          'a[data-scheduled-link="true"]'
+        )
+      );
+
+
+    if (
+      allLinks.length === 0
+    ) {
+      return;
+    }
+
+
+    /*
+     * =====================================================
+     * CEK REPLACEMENT YANG SUDAH TERPAKAI
+     * =====================================================
+     */
+
+    const usedUrls =
+      new Set();
+
+
+    allLinks.forEach(function (link) {
+
+      const assigned =
+        link.getAttribute(
+          'data-random-replacement'
+        );
+
+      if (
+        REPLACEMENT_URLS.includes(
+          assigned
+        )
+      ) {
+
+        usedUrls.add(
+          assigned
+        );
+
+      }
+
+    });
+
+
+    /*
+     * =====================================================
+     * CARI LINK YANG BELUM PUNYA ASSIGNMENT
+     * =====================================================
+     */
+
+    let unassignedLinks =
+      allLinks.filter(function (link) {
+
+        return (
+          !link.getAttribute(
+            'data-random-replacement'
+          )
+        );
+
+      });
+
+
+    if (
+      unassignedLinks.length === 0
+    ) {
+      return;
+    }
+
+
+    /*
+     * Acak urutan link.
+     */
+
+    unassignedLinks =
+      shuffleArray(
+        unassignedLinks
+      );
+
+
+    /*
+     * =====================================================
+     * KASUS HANYA ADA 1 TARGET
+     * =====================================================
+     *
+     * Tidak mungkin menampilkan kedua replacement
+     * kalau hanya ada satu elemen.
+     *
+     * Jadi tetap pilih random.
+     * =====================================================
+     */
+
+    if (
+      allLinks.length === 1
+    ) {
+
+      unassignedLinks[0]
+        .setAttribute(
+          'data-random-replacement',
+          REPLACEMENT_URLS[
+            getRandomIndex(
+              REPLACEMENT_URLS.length
+            )
+          ]
+        );
+
+      return;
+    }
+
+
+    /*
+     * =====================================================
+     * PASTIKAN KEDUA URL ADA
+     * =====================================================
+     */
+
+
+    /*
+     * Kalau REFF-1 belum digunakan,
+     * berikan kepada salah satu link.
+     */
+
+    if (
+      !usedUrls.has(
+        REPLACEMENT_URLS[0]
+      ) &&
+      unassignedLinks.length > 0
+    ) {
+
+      const link =
+        unassignedLinks.shift();
+
+      link.setAttribute(
+        'data-random-replacement',
+        REPLACEMENT_URLS[0]
+      );
+
+      usedUrls.add(
+        REPLACEMENT_URLS[0]
+      );
+
+    }
+
+
+    /*
+     * Kalau REFF-2 belum digunakan,
+     * berikan kepada link berikutnya.
+     */
+
+    if (
+      !usedUrls.has(
+        REPLACEMENT_URLS[1]
+      ) &&
+      unassignedLinks.length > 0
+    ) {
+
+      const link =
+        unassignedLinks.shift();
+
+      link.setAttribute(
+        'data-random-replacement',
+        REPLACEMENT_URLS[1]
+      );
+
+      usedUrls.add(
+        REPLACEMENT_URLS[1]
+      );
+
+    }
+
+
+    /*
+     * =====================================================
+     * SISA LINK DIBERIKAN RANDOM
+     * =====================================================
+     */
+
+    unassignedLinks
+      .forEach(function (link) {
+
+        const randomUrl =
+          REPLACEMENT_URLS[
+            getRandomIndex(
+              REPLACEMENT_URLS.length
+            )
+          ];
+
+        link.setAttribute(
+          'data-random-replacement',
+          randomUrl
+        );
+
+      });
+
+  }
+
+
+  /*
+   * =========================================================
    * CARI LINK TARGET
    * =========================================================
    *
-   * Target utama:
+   * Keyword:
    *
    * LOGIN
    * LOG IN
@@ -644,9 +868,9 @@
    * REGISTER
    * RTP
    *
-   * Jika ada link/elemen lain dengan URL asli
-   * yang sama dengan target di atas,
-   * link tersebut juga ikut ditandai.
+   * Jika link lain mempunyai URL ASLI yang sama
+   * dengan salah satu target tersebut,
+   * link tersebut juga ikut.
    * =========================================================
    */
 
@@ -658,16 +882,13 @@
 
     /*
      * =====================================================
-     * BAGIAN 1
-     *
-     * KEYWORD BERADA LANGSUNG DI DALAM <a>
+     * 1. KEYWORD LANGSUNG DI DALAM LINK
+     * =====================================================
      *
      * Contoh:
      *
      * <a href="...">LOGIN</a>
-     * <a href="...">LOG IN</a>
      * <a href="...">DAFTAR</a>
-     * <a href="...">REGISTER</a>
      * <a href="...">RTP</a>
      * =====================================================
      */
@@ -683,6 +904,7 @@
             link.textContent
           );
 
+
         if (
           !KEYWORD_PATTERN.test(text)
         ) {
@@ -693,46 +915,42 @@
         const originalHref =
           getOriginalHref(link);
 
+
         if (!originalHref) {
           return;
         }
 
 
-        /*
-         * Simpan URL asli target.
-         */
-
         detectedOriginalUrls.add(
-          normalizeUrl(originalHref)
+          normalizeUrl(
+            originalHref
+          )
         );
 
 
-        /*
-         * Tandai link.
-         */
-
-        markTargetLink(link);
+        markTargetLink(
+          link
+        );
 
       });
 
 
     /*
      * =====================================================
-     * BAGIAN 2
-     *
-     * KEYWORD BERADA DI DALAM TABLE ROW
+     * 2. KEYWORD BERADA DI TABLE
+     * =====================================================
      *
      * Contoh:
      *
      * <tr>
-     *   <td>DAFTAR</td>
+     *   <td>LOGIN</td>
      *   <td>
      *     <a href="...">KLIK DISINI</a>
      *   </td>
      * </tr>
      *
-     * Maka "KLIK DISINI" dianggap sebagai
-     * link yang berhubungan dengan DAFTAR.
+     * Maka KLIK DISINI dianggap
+     * sebagai link LOGIN.
      * =====================================================
      */
 
@@ -744,12 +962,10 @@
           false;
 
 
-        /*
-         * Cari keyword di TD / TH.
-         */
-
         row
-          .querySelectorAll('td, th')
+          .querySelectorAll(
+            'td, th'
+          )
           .forEach(function (cell) {
 
             const text =
@@ -757,8 +973,11 @@
                 cell.textContent
               );
 
+
             if (
-              KEYWORD_PATTERN.test(text)
+              KEYWORD_PATTERN.test(
+                text
+              )
             ) {
 
               containsKeyword =
@@ -769,20 +988,12 @@
           });
 
 
-        /*
-         * Kalau baris tidak mengandung
-         * keyword, abaikan.
-         */
-
-        if (!containsKeyword) {
+        if (
+          !containsKeyword
+        ) {
           return;
         }
 
-
-        /*
-         * Kalau baris mengandung keyword,
-         * ambil link di dalam baris tersebut.
-         */
 
         row
           .querySelectorAll(
@@ -791,27 +1002,26 @@
           .forEach(function (link) {
 
             const originalHref =
-              getOriginalHref(link);
+              getOriginalHref(
+                link
+              );
+
 
             if (!originalHref) {
               return;
             }
 
 
-            /*
-             * Simpan URL asli target.
-             */
-
             detectedOriginalUrls.add(
-              normalizeUrl(originalHref)
+              normalizeUrl(
+                originalHref
+              )
             );
 
 
-            /*
-             * Tandai link.
-             */
-
-            markTargetLink(link);
+            markTargetLink(
+              link
+            );
 
           });
 
@@ -820,81 +1030,73 @@
 
     /*
      * =====================================================
-     * BAGIAN 3
-     *
-     * CARI LINK LAIN DENGAN URL ASLI YANG SAMA
+     * 3. CARI URL ASLI YANG SAMA
      * =====================================================
      *
      * Misalnya:
      *
-     * LOGIN     -> domain.com/member
-     * LINK 1    -> domain.com/member
-     * PROMO     -> domain.com/member
+     * LOGIN  -> domain.com/member
+     * LINK 1 -> domain.com/member
+     * LINK 2 -> domain.com/member
      *
-     * Ketiganya ikut berubah.
-     *
-     * Walaupun LINK 1 dan PROMO
-     * tidak memiliki keyword.
-     *
-     * Tetapi:
-     *
-     * LIVECHAT -> domainlain.com
-     *
-     * tidak ikut berubah.
+     * Semuanya ikut.
      * =====================================================
      */
 
     if (
-      detectedOriginalUrls.size === 0
+      detectedOriginalUrls.size > 0
     ) {
-      return;
+
+      document
+        .querySelectorAll(
+          'a[href], a[data-original-href]'
+        )
+        .forEach(function (link) {
+
+          const originalHref =
+            getOriginalHref(
+              link
+            );
+
+
+          if (!originalHref) {
+            return;
+          }
+
+
+          const normalizedOriginal =
+            normalizeUrl(
+              originalHref
+            );
+
+
+          if (
+            !detectedOriginalUrls.has(
+              normalizedOriginal
+            )
+          ) {
+            return;
+          }
+
+
+          markTargetLink(
+            link
+          );
+
+        });
+
     }
 
 
-    document
-      .querySelectorAll(
-        'a[href], a[data-original-href]'
-      )
-      .forEach(function (link) {
+    /*
+     * =====================================================
+     * SETELAH SEMUA TARGET DITEMUKAN:
+     *
+     * Bagikan REFF-1 dan REFF-2.
+     * =====================================================
+     */
 
-        const originalHref =
-          getOriginalHref(link);
-
-        if (!originalHref) {
-          return;
-        }
-
-
-        const normalizedOriginal =
-          normalizeUrl(originalHref);
-
-
-        /*
-         * Cek apakah URL asli link ini
-         * sama dengan salah satu URL
-         * LOGIN / LOG IN / DAFTAR /
-         * REGISTER / RTP yang ditemukan.
-         */
-
-        if (
-          !detectedOriginalUrls.has(
-            normalizedOriginal
-          )
-        ) {
-          return;
-        }
-
-
-        /*
-         * URL asli sama.
-         *
-         * Maka link ini juga ikut
-         * mengikuti scheduler.
-         */
-
-        markTargetLink(link);
-
-      });
+    assignReplacementUrls();
 
   }
 
@@ -904,18 +1106,16 @@
    * LOGIKA WAKTU
    * =========================================================
    *
-   * URL RANDOM:
+   * REPLACEMENT:
    *
-   * 19:10:00 - 23:59:59 WIB
+   * 19:10:00 - 23:59:59
    *
-   * +
-   *
-   * 00:00:00 - 06:59:59 WIB
+   * 00:00:00 - 06:59:59
    *
    *
-   * URL ASLI:
+   * ORIGINAL:
    *
-   * 07:00:00 - 19:09:59 WIB
+   * 07:00:00 - 19:09:59
    *
    * =========================================================
    */
@@ -926,11 +1126,6 @@
       getJakartaTime();
 
 
-    /*
-     * Ubah waktu sekarang
-     * menjadi total detik.
-     */
-
     const currentSeconds =
       (time.hour * 3600) +
       (time.minute * 60) +
@@ -938,9 +1133,7 @@
 
 
     /*
-     * MULAI:
-     *
-     * 19:10:00 WIB
+     * 19:10:00
      */
 
     const startReplacement =
@@ -949,9 +1142,7 @@
 
 
     /*
-     * SELESAI:
-     *
-     * 07:00:00 WIB
+     * 07:00:00
      */
 
     const endReplacement =
@@ -959,19 +1150,15 @@
 
 
     /*
-     * Karena periode melewati
-     * tengah malam:
-     *
-     * >= 19:10:00
-     *
-     * ATAU
-     *
-     * < 07:00:00
+     * Rentang melewati tengah malam.
      */
 
     return (
-      currentSeconds >= startReplacement ||
-      currentSeconds < endReplacement
+      currentSeconds >=
+        startReplacement ||
+
+      currentSeconds <
+        endReplacement
     );
   }
 
@@ -985,11 +1172,10 @@
   function updateLinks() {
 
     /*
-     * Scan ulang halaman.
+     * Scan ulang.
      *
-     * Berguna apabila ada link/elemen
-     * baru yang dimasukkan setelah
-     * halaman selesai dimuat.
+     * Jika ada elemen dinamis yang baru muncul,
+     * script juga dapat mendeteksinya.
      */
 
     prepareLinks();
@@ -1012,7 +1198,7 @@
           );
 
 
-        const randomReplacement =
+        const replacementUrl =
           link.getAttribute(
             'data-random-replacement'
           );
@@ -1020,7 +1206,7 @@
 
         if (
           !originalHref ||
-          !randomReplacement
+          !replacementUrl
         ) {
           return;
         }
@@ -1028,22 +1214,26 @@
 
         /*
          * =================================================
-         * 19:10:00 - 06:59:59 WIB
+         * 19:10:00 - 06:59:59
          *
-         * PAKAI URL RANDOM
+         * PAKAI REPLACEMENT
          * =================================================
          */
 
-        if (useReplacement) {
+        if (
+          useReplacement
+        ) {
 
           if (
-            link.getAttribute('href') !==
-            randomReplacement
+            link.getAttribute(
+              'href'
+            ) !==
+            replacementUrl
           ) {
 
             link.setAttribute(
               'href',
-              randomReplacement
+              replacementUrl
             );
 
           }
@@ -1053,16 +1243,18 @@
 
         /*
          * =================================================
-         * 07:00:00 - 19:09:59 WIB
+         * 07:00:00 - 19:09:59
          *
-         * PAKAI URL ASLI
+         * KEMBALI KE URL ASLI
          * =================================================
          */
 
         else {
 
           if (
-            link.getAttribute('href') !==
+            link.getAttribute(
+              'href'
+            ) !==
             originalHref
           ) {
 
@@ -1082,15 +1274,14 @@
 
   /*
    * =========================================================
-   * START SCHEDULER
+   * START
    * =========================================================
    */
 
   function startScheduler() {
 
-
     /*
-     * Jalankan langsung saat halaman siap.
+     * Jalankan langsung.
      */
 
     updateLinks();
@@ -1099,19 +1290,11 @@
     /*
      * Periksa setiap 1 detik.
      *
+     * 19:09:59 = ORIGINAL
+     * 19:10:00 = REPLACEMENT
      *
-     * 19:09:59
-     * = URL ASLI
-     *
-     * 19:10:00
-     * = URL RANDOM
-     *
-     *
-     * 06:59:59
-     * = URL RANDOM
-     *
-     * 07:00:00
-     * = URL ASLI
+     * 06:59:59 = REPLACEMENT
+     * 07:00:00 = ORIGINAL
      */
 
     setInterval(
@@ -1129,7 +1312,8 @@
    */
 
   if (
-    document.readyState === 'loading'
+    document.readyState ===
+    'loading'
   ) {
 
     document.addEventListener(
